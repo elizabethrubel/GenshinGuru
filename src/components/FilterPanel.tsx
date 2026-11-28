@@ -173,11 +173,13 @@ export function FilterPanel({
 
     const out: OmniboxSuggestion[] = [];
 
-    // 1. Bosses (name, region, keywords, or character drop name)
+    // 1. Bosses (name, region, enemy family, keywords, or character drop name)
     for (const enc of ENCOUNTERS) {
       const hit =
         enc.name.toLowerCase().includes(q) ||
         enc.region.toLowerCase().includes(q) ||
+        enc.bossFamily.toLowerCase().includes(q) ||
+        enc.category.toLowerCase().includes(q) ||
         enc.keywords.some((k) => k.includes(q)) ||
         (enc.dropsFor?.some((d) => d.toLowerCase().includes(q)) ?? false);
       if (hit) {
@@ -189,12 +191,12 @@ export function FilterPanel({
           kind: 'boss',
           id: `boss-${enc.id}`,
           title: enc.name,
-          subtitle: `${enc.region} Boss${dropNote}`,
+          subtitle: `${enc.region} · ${enc.category === 'Weekly Boss' ? 'Weekly Boss' : enc.bossFamily}${dropNote}`,
           region: enc.region,
           encounterId: enc.id,
         });
       }
-      if (out.length >= 4) break;
+      if (out.length >= 6) break;
     }
 
     // 2. Regions
@@ -442,7 +444,7 @@ export function FilterPanel({
           ))}
         </select>
 
-        {/* Boss Counter Dropdown */}
+        {/* Boss Counter Dropdown grouped by Region + Weekly Bosses */}
         <select
           id="encounter-select"
           aria-label="Boss or Encounter"
@@ -457,12 +459,40 @@ export function FilterPanel({
             })
           }
         >
-          <option value="">Boss Counter…</option>
-          {ENCOUNTERS.map((enc) => (
-            <option key={enc.id} value={enc.id}>
-              {enc.name}
-            </option>
-          ))}
+          <option value="">Boss Counter ({ENCOUNTERS.length})…</option>
+          {[
+            'Snezhnaya',
+            'Nod-Krai',
+            'Natlan',
+            'Fontaine',
+            'Sumeru',
+            'Inazuma',
+            'Liyue',
+            'Mondstadt',
+          ].map((region) => {
+            const regionBosses = ENCOUNTERS.filter(
+              (enc) => enc.category !== 'Weekly Boss' && enc.region === region
+            );
+            if (regionBosses.length === 0) return null;
+            return (
+              <optgroup key={region} label={`${region} — Normal Bosses`}>
+                {regionBosses.map((enc) => (
+                  <option key={enc.id} value={enc.id}>
+                    {enc.name}
+                  </option>
+                ))}
+              </optgroup>
+            );
+          })}
+          <optgroup label="Weekly Bosses (Trounce Domains)">
+            {ENCOUNTERS.filter((enc) => enc.category === 'Weekly Boss').map(
+              (enc) => (
+                <option key={enc.id} value={enc.id}>
+                  {enc.name}
+                </option>
+              )
+            )}
+          </optgroup>
         </select>
 
         {/* Quiet active badge when anchored by character or reaction via omnibox/roster */}

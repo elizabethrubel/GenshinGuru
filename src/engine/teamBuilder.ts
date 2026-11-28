@@ -79,10 +79,20 @@ function scoreCandidateForFilters(
   }
 
   if (encounter) {
-    if (encounter.avoidElements?.includes(char.element)) score -= 90;
+    if (encounter.avoidElements?.includes(char.element)) score -= 110;
+    if (encounter.requiredElements?.includes(char.element)) score += 46;
     if (encounter.preferredElements.includes(char.element)) score += 24;
     if (encounter.requiredTags?.some((t) => char.mechanicTags.includes(t))) {
       score += 55;
+    }
+    if (encounter.requiresShielder && char.isShielder) score += 42;
+    if (encounter.requiresBow && char.weapon === 'Bow') score += 48;
+    if (
+      encounter.requiresClaymoreOrGeo &&
+      (char.weapon === 'Claymore' ||
+        (char.element === 'Geo' && !encounter.avoidElements?.includes('Geo')))
+    ) {
+      score += 40;
     }
   }
 
@@ -173,7 +183,8 @@ function deriveTeamTitle(
 export function generateRecommendedTeams(
   roster: Character[],
   filters: BuilderFilters,
-  maxResults = 6
+  maxResults = 6,
+  poolLimit = 18
 ): TeamRecommendation[] {
   const archetype =
     ARCHETYPES.find((a) => a.id === filters.archetypeId) ?? null;
@@ -190,7 +201,7 @@ export function generateRecommendedTeams(
 
   if (eligible.length < 4) return [];
 
-  // Evaluate top 18 candidates (up to 3,060 4-combos — runs in ~8ms)
+  // Evaluate top candidates (18 -> 3,060 combos; 12 -> 495 combos for rapid batch previews)
   const rankedPool = [...eligible]
     .sort(
       (a, b) =>
@@ -207,7 +218,7 @@ export function generateRecommendedTeams(
           filters.anchorCharacterId
         )
     )
-    .slice(0, 18);
+    .slice(0, poolLimit);
 
   if (filters.anchorCharacterId) {
     const anchor = eligible.find((c) => c.id === filters.anchorCharacterId);
@@ -405,19 +416,75 @@ export function generateRecommendedTeams(
 
           // Encounter / Boss-specific scoring
           if (encounter) {
-            // Strictly penalize immune/disadvantaged elements (e.g. Pyro vs Emperor, Hydro vs Tulpa, Electro vs Thunder Manifestation)
+            // Strictly penalize immune/disadvantaged elements (e.g. Pyro vs Emperor, Hydro vs Tulpa, Electro vs Thunder Manifestation, Cryo/Anemo vs Andrius)
             if (encounter.avoidElements) {
               const badCount = combo.filter((c) =>
                 encounter.avoidElements!.includes(c.element)
               ).length;
               if (badCount > 0) {
-                rankScore -= badCount * 140;
+                rankScore -= badCount * 155;
               }
             }
 
-            // Require an actual Healer when boss mechanics demand healing (e.g. Moongecko cocoon, The Knave Bond of Life)
+            // Enforce required counter elements (e.g. Dendro for Dendro Hypostasis, Hydro for Pyro Hypostasis, Electro+Dendro for ASIMON)
+            if (encounter.requiredElements && encounter.requiredElements.length > 0) {
+              const comboEls = new Set(combo.map((c) => c.element));
+              for (const reqEl of encounter.requiredElements) {
+                if (comboEls.has(reqEl)) {
+                  rankScore += 36;
+                } else {
+                  rankScore -= 58;
+                }
+              }
+            }
+
+            // Require an actual Healer when boss mechanics demand healing (e.g. Moongecko cocoon, The Knave Bond of Life, Golden Wolflord Corrosion)
             if (encounter.requiresHealer && !analysis.hasHealer) {
               rankScore -= 80;
+            }
+
+            // Reward/require Shielder (e.g. Azhdaha DoT marks, Primo Geovishap Primordial Shower reflect)
+            if (encounter.requiresShielder) {
+              if (analysis.hasShielder) {
+                rankScore += 38;
+              } else {
+                rankScore -= 42;
+              }
+            }
+
+            // Reward Bow users for airborne weak points (e.g. Aeonblight Drake wing cores, Oceanid Hydro Raptors)
+            if (encounter.requiresBow) {
+              if (combo.some((c) => c.weapon === 'Bow')) {
+                rankScore += 42;
+              } else {
+                rankScore -= 48;
+              }
+            }
+
+            // Reward Claymore / Geo / Overloaded for heavy Geo shields & pillars (Geo Hypostasis, Legatus Golem, Cal. Breguet, Moongecko)
+            if (encounter.requiresClaymoreOrGeo) {
+              const hasClaymore = combo.some((c) => c.weapon === 'Claymore');
+              const hasGeo =
+                !encounter.avoidElements?.includes('Geo') &&
+                combo.some((c) => c.element === 'Geo');
+              const hasOverload = analysis.reactions.some(
+                (r) => r.name === 'Overloaded'
+              );
+              if (hasClaymore || hasGeo || hasOverload) {
+                rankScore += 34;
+              } else {
+                rankScore -= 40;
+              }
+            }
+
+            // Reward multi-element diversity (3+ distinct elements for Iniquitous Baptist, La Signora, Scaramouche)
+            if (encounter.requiresMultiElement) {
+              const distinctEls = new Set(combo.map((c) => c.element)).size;
+              if (distinctEls >= 3) {
+                rankScore += 32;
+              } else {
+                rankScore -= 35;
+              }
             }
 
             // Reward matching the boss's single best counter archetype (never double-dip!)
@@ -459,6 +526,12 @@ export function generateRecommendedTeams(
             ) {
               archBonuses.push(prefArch[0] === 'melt-cryo-pyro' ? 40 : 24);
             }
+            if (
+              prefArch.includes('overloaded-chevreuse') &&
+              analysis.reactions.some((r) => r.name === 'Overloaded')
+            ) {
+              archBonuses.push(prefArch[0] === 'overloaded-chevreuse' ? 36 : 22);
+            }
             rankScore += Math.max(...archBonuses);
 
             const prefMatches = new Set(
@@ -476,18 +549,11 @@ export function generateRecommendedTeams(
               rankScore += 28;
             }
 
-            // Boss-specific mechanic checks
+            // Targeted boss bonuses
             if (encounter.id === 'wavebinder') {
-              if (combo.some((c) => c.element === 'Electro')) rankScore += 18;
               if (analysis.stellarState === 'Stellar-Conduct Active') {
                 rankScore += 24;
               }
-            }
-            if (
-              encounter.id === 'emperor-of-fire-and-iron' &&
-              combo.some((c) => c.element === 'Hydro')
-            ) {
-              rankScore += 28;
             }
             if (
               (encounter.id === 'radiant-moongecko' ||
@@ -503,24 +569,10 @@ export function generateRecommendedTeams(
               rankScore += 24;
             }
             if (
-              encounter.id === 'azhdaha-weekly' &&
-              analysis.hasShielder
-            ) {
-              rankScore += 24;
-            }
-            if (
-              encounter.id === 'raiden-weekly' &&
-              combo.some((c) => c.element === 'Electro')
-            ) {
-              rankScore += 24;
-            }
-            if (
-              (encounter.id === 'knuckle-duckle' ||
-                encounter.id === 'radiant-moonfly' ||
-                encounter.id === 'frostnight-herra') &&
+              encounter.region === 'Nod-Krai' &&
               analysis.moonsignTier === 'Ascendant Gleam'
             ) {
-              rankScore += 24;
+              rankScore += 22;
             }
           }
 

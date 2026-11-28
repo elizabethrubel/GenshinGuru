@@ -71,18 +71,42 @@ export interface ArchetypeDefinition {
   highlightNote: string;
 }
 
+export type BossFamily =
+  | 'Hypostasis'
+  | 'Regisvine'
+  | 'Elemental Lifeforms'
+  | 'Automatons'
+  | 'The Abyss'
+  | 'Fatui'
+  | 'Mystical Beasts'
+  | 'Natlan Saurians'
+  | 'Radiant Beasts'
+  | 'Trounce Domains'
+  | 'Other Human Factions';
+
 export interface EncounterDefinition {
   id: string;
   name: string;
   region: string;
-  category: 'World Boss' | 'Weekly Boss' | 'Stygian Onslaught' | 'Shield & Mechanic' | 'Abyss / Domain';
+  category:
+    | 'World Boss'
+    | 'Weekly Boss'
+    | 'Stygian Onslaught'
+    | 'Shield & Mechanic'
+    | 'Abyss / Domain';
+  bossFamily: BossFamily;
   summary: string;
   tacticalTip: string;
   preferredArchetypes: string[];
   preferredElements: ElementType[];
   avoidElements?: ElementType[];
+  requiredElements?: ElementType[];
   requiredTags?: MechanicTag[];
   requiresHealer?: boolean;
+  requiresShielder?: boolean;
+  requiresBow?: boolean;
+  requiresClaymoreOrGeo?: boolean;
+  requiresMultiElement?: boolean;
   dropsFor?: string[];
   isStygian72?: boolean;
   keywords: string[];
