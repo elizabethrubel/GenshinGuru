@@ -87,3 +87,24 @@ export function saveSavedAbyssPairs(pairs: SavedAbyssPair[]): void {
     // ignore
   }
 }
+
+const STYGIAN_EXALTED_KEY = 'genshin_guru_stygian_exalted_v1';
+
+export function loadStygianExaltedIds(fallback: string[]): string[] {
+  try {
+    const raw = localStorage.getItem(STYGIAN_EXALTED_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(String) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveStygianExaltedIds(ids: string[]): void {
+  try {
+    localStorage.setItem(STYGIAN_EXALTED_KEY, JSON.stringify(ids));
+  } catch {
+    // ignore
+  }
+}

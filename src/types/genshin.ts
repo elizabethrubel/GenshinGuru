@@ -217,6 +217,7 @@ export type ActiveTab =
   | 'visualizer'
   | 'top-teams'
   | 'bosses'
+  | 'stygian'
   | 'abyss'
   | 'regions'
   | 'roster'

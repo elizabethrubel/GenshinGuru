@@ -64,6 +64,15 @@ export function Header({
           </button>
 
           <button
+            id="nav-stygian"
+            type="button"
+            className={`nav-link ${activeTab === 'stygian' ? 'active' : ''}`}
+            onClick={() => onSelectTab('stygian')}
+          >
+            Stygian Onslaught
+          </button>
+
+          <button
             id="nav-abyss"
             type="button"
             className={`nav-link ${activeTab === 'abyss' ? 'active' : ''}`}

@@ -38,10 +38,17 @@ import {
   loadSavedAbyssPairs,
   loadSavedTeams,
   loadSettings,
+  loadStygianExaltedIds,
   saveSavedAbyssPairs,
   saveSavedTeams,
   saveSettings,
+  saveStygianExaltedIds,
 } from './services/storage';
+import {
+  CURRENT_STYGIAN_CYCLE,
+  DEFAULT_EXALTED_CHARACTER_IDS,
+  type StygianDifficulty,
+} from './data/stygianOnslaught';
 import { Header } from './components/Header';
 import { FilterPanel } from './components/FilterPanel';
 import {
@@ -58,6 +65,7 @@ import {
   type BossFilterKey,
   type BossRegionFilter,
 } from './components/BossesView';
+import { StygianOnslaughtView } from './components/StygianOnslaughtView';
 import { AbyssPlanner } from './components/AbyssPlanner';
 import { RegionalPresets, type NationName } from './components/RegionalPresets';
 import { RosterView } from './components/RosterView';
@@ -77,6 +85,7 @@ const VALID_TABS: ActiveTab[] = [
   'visualizer',
   'top-teams',
   'bosses',
+  'stygian',
   'abyss',
   'regions',
   'roster',
@@ -127,6 +136,18 @@ export default function App() {
     useState<BossRegionFilter>('All');
   const [bossFamilyFilter, setBossFamilyFilter] =
     useState<BossFamilyFilter>('All');
+  const [stygianDifficulty, setStygianDifficulty] =
+    useState<StygianDifficulty>('menacing-fearless');
+  const [stygianBossIds, setStygianBossIds] = useState<
+    [string, string, string]
+  >([
+    CURRENT_STYGIAN_CYCLE.battlefields[0].encounterId,
+    CURRENT_STYGIAN_CYCLE.battlefields[1].encounterId,
+    CURRENT_STYGIAN_CYCLE.battlefields[2].encounterId,
+  ]);
+  const [stygianExaltedIds, setStygianExaltedIds] = useState<string[]>(() =>
+    loadStygianExaltedIds(DEFAULT_EXALTED_CHARACTER_IDS)
+  );
   const [regionSearch, setRegionSearch] = useState('');
   const [regionNation, setRegionNation] = useState<NationName | 'All'>('All');
   const [rosterSearch, setRosterSearch] = useState('');
@@ -915,6 +936,44 @@ export default function App() {
             onOpenBossInCircle={(boss, rec) =>
               handleOpenBossCounter(boss, rec)
             }
+            onInspectCharacter={(char) => setInspectedCharacter(char)}
+            onSendToAbyss={handleSendToAbyss}
+          />
+        )}
+
+        {activeTab === 'stygian' && (
+          <StygianOnslaughtView
+            roster={roster}
+            includeUnbuilt={filters.includeUnbuilt}
+            requireSurvivability={filters.requireSurvivability}
+            difficulty={stygianDifficulty}
+            onChangeDifficulty={setStygianDifficulty}
+            bossIds={stygianBossIds}
+            onChangeBossIds={setStygianBossIds}
+            exaltedIds={stygianExaltedIds}
+            onChangeExaltedIds={(next) => {
+              setStygianExaltedIds(next);
+              saveStygianExaltedIds(next);
+            }}
+            onOpenTeamInCircle={(boss, team, battlefieldSlot) => {
+              setSelectedRegionId(null);
+              setFilters((prev) => ({
+                ...prev,
+                archetypeId: null,
+                encounterId: boss.id,
+                anchorCharacterId: null,
+              }));
+              setSelectedRecId(null);
+              setManualSlots(team.members);
+              setManualTeam(team);
+              setOriginContext({
+                fromTab: 'stygian',
+                label: 'Stygian Onslaught',
+                detail: `Battlefield ${battlefieldSlot} · ${boss.name}`,
+              });
+              setFatesBurstKey((k) => k + 1);
+              setActiveTab('visualizer');
+            }}
             onInspectCharacter={(char) => setInspectedCharacter(char)}
             onSendToAbyss={handleSendToAbyss}
           />

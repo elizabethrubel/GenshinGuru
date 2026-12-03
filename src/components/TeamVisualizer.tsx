@@ -49,7 +49,7 @@ interface TeamVisualizerProps {
   onSaveTeam: (team: TeamRecommendation) => void;
   onCopySheetRow: (team: TeamRecommendation) => void;
   onSendToAbyss: (team: TeamRecommendation, half: 1 | 2) => void;
-  onNavigateTab: (tab: 'top-teams' | 'bosses' | 'regions' | 'roster') => void;
+  onNavigateTab: (tab: 'top-teams' | 'bosses' | 'stygian' | 'regions' | 'roster') => void;
 }
 
 export function TeamVisualizer({
@@ -265,9 +265,17 @@ export function TeamVisualizer({
                 <button
                   type="button"
                   className="btn-subtle"
+                  onClick={() => onNavigateTab('stygian')}
+                >
+                  Today&apos;s Stygian Onslaught (v7.2)
+                  <ArrowUpRight size={13} />
+                </button>
+                <button
+                  type="button"
+                  className="btn-subtle"
                   onClick={() => onNavigateTab('bosses')}
                 >
-                  Boss Matchups (Wavebinder, Stygian 7.2)
+                  All Boss Matchups
                   <ArrowUpRight size={13} />
                 </button>
                 <button
