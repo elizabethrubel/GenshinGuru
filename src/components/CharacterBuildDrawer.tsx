@@ -1,4 +1,11 @@
-import { ArrowUpRight, Compass, Sparkles, Swords, X } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Compass,
+  Pencil,
+  Sparkles,
+  Swords,
+  X,
+} from 'lucide-react';
 import { getArtifactGuide } from '../data/artifactGuides';
 import { ENCOUNTERS } from '../data/encounters';
 import type { Character, EncounterDefinition } from '../types/genshin';
@@ -7,14 +14,18 @@ import { NationEmblem, PrimogemStar } from './NationEmblem';
 
 interface CharacterBuildDrawerProps {
   character: Character;
+  hasWriteBridge: boolean;
   onClose: () => void;
+  onEditCharacter: (char: Character) => void;
   onBuildAroundCharacter: (char: Character) => void;
   onOpenBossCounter: (boss: EncounterDefinition) => void;
 }
 
 export function CharacterBuildDrawer({
   character,
+  hasWriteBridge,
   onClose,
+  onEditCharacter,
   onBuildAroundCharacter,
   onOpenBossCounter,
 }: CharacterBuildDrawerProps) {
@@ -209,7 +220,31 @@ export function CharacterBuildDrawer({
             )}
           </div>
 
-          <div style={{ marginTop: 'auto', paddingTop: 12 }}>
+          <div
+            style={{
+              marginTop: 'auto',
+              paddingTop: 12,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            <button
+              type="button"
+              className="btn-subtle"
+              style={{
+                width: '100%',
+                justifyContent: 'center',
+                padding: '9px 16px',
+              }}
+              onClick={() => onEditCharacter(character)}
+            >
+              <Pencil size={13} />
+              {hasWriteBridge
+                ? `Edit ${character.name} in Google Sheet`
+                : `Edit ${character.name} (Level / Constellations)`}
+            </button>
+
             <button
               type="button"
               className="btn-primary"

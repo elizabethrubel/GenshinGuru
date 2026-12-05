@@ -9,6 +9,7 @@ import type {
   AppSettings,
   BuilderFilters,
   Character,
+  CharacterInput,
   ElementType,
   EncounterDefinition,
   RegionalPreset,
@@ -29,16 +30,26 @@ import {
   type TeamRankingMode,
 } from './engine/teamBuilder';
 import {
+  buildCharacterFromInput,
+  deleteCharacterInSheet,
   fetchRosterFromSheets,
   parseCharactersFromRows,
   parseDelimitedText,
+  reResolvePresets,
+  upsertCharacterInSheet,
 } from './services/sheetsApi';
 import { askGenshinGuruGemini } from './services/geminiApi';
 import {
+  clearCachedPresets,
+  clearCachedRoster,
+  loadCachedPresets,
+  loadCachedRoster,
   loadSavedAbyssPairs,
   loadSavedTeams,
   loadSettings,
   loadStygianExaltedIds,
+  saveCachedPresets,
+  saveCachedRoster,
   saveSavedAbyssPairs,
   saveSavedTeams,
   saveSettings,
@@ -73,6 +84,7 @@ import { SavedTeamsDrawer } from './components/SavedTeamsView';
 import { SettingsModal } from './components/SettingsModal';
 import { CelestialBackdrop } from './components/CelestialBackdrop';
 import { CharacterBuildDrawer } from './components/CharacterBuildDrawer';
+import { CharacterEditorModal } from './components/CharacterEditorModal';
 
 const EMPTY_SLOTS: [
   Character | null,
@@ -104,18 +116,29 @@ interface ToastState {
   onAction?: () => void;
 }
 
+type CharacterEditorState =
+  | { mode: 'add' }
+  | { mode: 'edit'; character: Character };
+
 export default function App() {
   const [activeTab, setActiveTabState] = useState<ActiveTab>(() =>
     readTabFromHash()
   );
-  const [roster, setRoster] = useState<Character[]>(SNAPSHOT_CHARACTERS);
-  const [presets, setPresets] = useState<RegionalPreset[]>(SNAPSHOT_PRESETS);
+  const [roster, setRoster] = useState<Character[]>(
+    () => loadCachedRoster() ?? SNAPSHOT_CHARACTERS
+  );
+  const [presets, setPresets] = useState<RegionalPreset[]>(
+    () => loadCachedPresets() ?? SNAPSHOT_PRESETS
+  );
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
 
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showSavedDrawer, setShowSavedDrawer] = useState(false);
+  const [editorState, setEditorState] = useState<CharacterEditorState | null>(
+    null
+  );
 
   // Shared Character Build & Artifact drawer accessible from any tab
   const [inspectedCharacter, setInspectedCharacter] =
@@ -233,8 +256,56 @@ export default function App() {
     return () => window.clearTimeout(t);
   }, [toast]);
 
+  const hasWriteBridge = Boolean(settings.appsScriptUrl.trim());
+
+  const applyRosterUpdate = (
+    nextRoster: Character[],
+    incomingPresets?: RegionalPreset[]
+  ) => {
+    setRoster(nextRoster);
+    saveCachedRoster(nextRoster);
+
+    const nextPresets =
+      incomingPresets && incomingPresets.length > 0
+        ? incomingPresets
+        : reResolvePresets(presets, nextRoster);
+    setPresets(nextPresets);
+    saveCachedPresets(nextPresets);
+
+    const byId = new Map(nextRoster.map((c) => [c.id, c]));
+
+    // Keep open Build Drawer in sync with edits/deletes
+    setInspectedCharacter((prev) => (prev ? byId.get(prev.id) ?? null : null));
+
+    // Refresh any manual Team Circle slots/analysis referencing edited characters
+    setManualSlots((prev) =>
+      prev.map((slot) => (slot ? byId.get(slot.id) ?? null : null)) as [
+        Character | null,
+        Character | null,
+        Character | null,
+        Character | null,
+      ]
+    );
+    setManualTeam((prev) => {
+      if (!prev) return null;
+      const refreshed = prev.members.map((m) => byId.get(m.id));
+      if (refreshed.some((m) => !m)) return null;
+      const tuple = refreshed as [Character, Character, Character, Character];
+      const nextAnalysis = analyzeTeam(tuple);
+      return {
+        ...prev,
+        members: tuple,
+        slotLabels: inferSlotRoles(tuple),
+        analysis: nextAnalysis,
+      };
+    });
+  };
+
   useEffect(() => {
-    if (settings.sheetsApiKey && settings.spreadsheetId) {
+    if (
+      settings.appsScriptUrl ||
+      (settings.sheetsApiKey && settings.spreadsheetId)
+    ) {
       void performLiveSync(settings, true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -249,12 +320,11 @@ export default function App() {
     try {
       const result = await fetchRosterFromSheets(
         targetSettings.spreadsheetId,
-        targetSettings.sheetsApiKey
+        targetSettings.sheetsApiKey,
+        targetSettings.appsScriptUrl,
+        targetSettings.appsScriptSecret
       );
-      setRoster(result.characters);
-      if (result.presets.length > 0) {
-        setPresets(result.presets);
-      }
+      applyRosterUpdate(result.characters, result.presets);
       const updated: AppSettings = {
         ...targetSettings,
         lastSyncedAt: result.syncedAt,
@@ -264,7 +334,7 @@ export default function App() {
       saveSettings(updated);
       if (!silent) {
         notify(
-          `Refreshed ${result.characters.length} characters from your Google Sheet.`
+          `Synced ${result.characters.length} characters from your Google Sheet.`
         );
         setShowSettings(false);
       }
@@ -280,6 +350,110 @@ export default function App() {
     }
   };
 
+  const handleSaveCharacter = async (
+    input: CharacterInput,
+    originalName?: string
+  ) => {
+    const trimmedName = input.name.trim();
+
+    if (settings.appsScriptUrl.trim()) {
+      const result = await upsertCharacterInSheet(
+        settings.appsScriptUrl,
+        settings.appsScriptSecret,
+        input,
+        originalName
+      );
+      applyRosterUpdate(result.characters, result.presets);
+      const updatedSettings: AppSettings = {
+        ...settings,
+        lastSyncedAt: result.syncedAt,
+        dataSource: 'live-sheets',
+      };
+      setSettings(updatedSettings);
+      saveSettings(updatedSettings);
+      setEditorState(null);
+      notify(
+        result.mode === 'added'
+          ? `Added ${trimmedName} (Lv ${input.level}) to your Google Sheet.`
+          : `Updated ${trimmedName} (Lv ${input.level}) in your Google Sheet.`
+      );
+      return;
+    }
+
+    // Local fallback when Apps Script bridge is not configured yet
+    const built = buildCharacterFromInput(input);
+    const matchKey = (originalName ?? trimmedName).trim().toLowerCase();
+    const existingIdx = roster.findIndex(
+      (c) => c.name.trim().toLowerCase() === matchKey
+    );
+    const nextRoster =
+      existingIdx !== -1
+        ? roster.map((c, idx) => (idx === existingIdx ? built : c))
+        : [...roster, built];
+
+    applyRosterUpdate(nextRoster);
+    const updatedSettings: AppSettings = {
+      ...settings,
+      dataSource: 'local-edits',
+    };
+    setSettings(updatedSettings);
+    saveSettings(updatedSettings);
+    setEditorState(null);
+    notify(
+      existingIdx !== -1
+        ? `Updated ${built.name} locally — connect Sheet Sync to write to Google Sheets.`
+        : `Added ${built.name} locally — connect Sheet Sync to write to Google Sheets.`,
+      {
+        label: 'Set up Sync →',
+        onAction: () => {
+          setToast(null);
+          setShowSettings(true);
+        },
+      }
+    );
+  };
+
+  const handleDeleteCharacter = async (character: Character) => {
+    if (settings.appsScriptUrl.trim()) {
+      const result = await deleteCharacterInSheet(
+        settings.appsScriptUrl,
+        settings.appsScriptSecret,
+        character.name
+      );
+      applyRosterUpdate(result.characters, result.presets);
+      const updatedSettings: AppSettings = {
+        ...settings,
+        lastSyncedAt: result.syncedAt,
+        dataSource: 'live-sheets',
+      };
+      setSettings(updatedSettings);
+      saveSettings(updatedSettings);
+      setEditorState(null);
+      notify(`Removed ${character.name} from your Google Sheet.`);
+      return;
+    }
+
+    const nextRoster = roster.filter((c) => c.id !== character.id);
+    applyRosterUpdate(nextRoster);
+    const updatedSettings: AppSettings = {
+      ...settings,
+      dataSource: 'local-edits',
+    };
+    setSettings(updatedSettings);
+    saveSettings(updatedSettings);
+    setEditorState(null);
+    notify(
+      `Removed ${character.name} locally — connect Sheet Sync to update Google Sheets.`,
+      {
+        label: 'Set up Sync →',
+        onAction: () => {
+          setToast(null);
+          setShowSettings(true);
+        },
+      }
+    );
+  };
+
   const handleImportPastedRoster = (rawText: string) => {
     const rows = parseDelimitedText(rawText);
     const parsed = parseCharactersFromRows(rows);
@@ -289,7 +463,7 @@ export default function App() {
       );
       return;
     }
-    setRoster(parsed);
+    applyRosterUpdate(parsed);
     const updated: AppSettings = {
       ...settings,
       lastSyncedAt: new Date().toISOString(),
@@ -1043,6 +1217,7 @@ export default function App() {
             roster={roster}
             isSyncing={isSyncing}
             lastSyncedAt={settings.lastSyncedAt}
+            hasWriteBridge={hasWriteBridge}
             search={rosterSearch}
             onChangeSearch={setRosterSearch}
             elementFilter={rosterElement}
@@ -1050,6 +1225,11 @@ export default function App() {
             readinessFilter={rosterReadiness}
             onChangeReadinessFilter={setRosterReadiness}
             onRefreshRoster={() => void performLiveSync(settings)}
+            onOpenSettings={() => setShowSettings(true)}
+            onAddCharacter={() => setEditorState({ mode: 'add' })}
+            onEditCharacter={(char) =>
+              setEditorState({ mode: 'edit', character: char })
+            }
             onInspectCharacter={(char) => setInspectedCharacter(char)}
             onBuildAroundCharacter={handleBuildAroundCharacter}
           />
@@ -1059,9 +1239,28 @@ export default function App() {
       {inspectedCharacter && (
         <CharacterBuildDrawer
           character={inspectedCharacter}
+          hasWriteBridge={hasWriteBridge}
           onClose={() => setInspectedCharacter(null)}
+          onEditCharacter={(char) =>
+            setEditorState({ mode: 'edit', character: char })
+          }
           onBuildAroundCharacter={handleBuildAroundCharacter}
           onOpenBossCounter={(boss) => handleOpenBossCounter(boss)}
+        />
+      )}
+
+      {editorState && (
+        <CharacterEditorModal
+          mode={editorState.mode}
+          character={
+            editorState.mode === 'edit' ? editorState.character : undefined
+          }
+          existingCharacters={roster}
+          hasWriteBridge={hasWriteBridge}
+          onSave={handleSaveCharacter}
+          onDelete={handleDeleteCharacter}
+          onOpenSettings={() => setShowSettings(true)}
+          onClose={() => setEditorState(null)}
         />
       )}
 
@@ -1127,6 +1326,7 @@ export default function App() {
       {showSettings && (
         <SettingsModal
           settings={settings}
+          rosterCount={roster.length}
           isSyncing={isSyncing}
           syncError={syncError}
           onSaveAndSync={(next) => performLiveSync(next)}
@@ -1137,6 +1337,8 @@ export default function App() {
           }}
           onImportPastedRoster={handleImportPastedRoster}
           onResetSnapshot={() => {
+            clearCachedRoster();
+            clearCachedPresets();
             setRoster(SNAPSHOT_CHARACTERS);
             setPresets(SNAPSHOT_PRESETS);
             const reset: AppSettings = {

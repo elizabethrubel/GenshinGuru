@@ -1,6 +1,10 @@
 import { useMemo } from 'react';
 import {
   ArrowUpRight,
+  Cloud,
+  CloudOff,
+  Pencil,
+  Plus,
   RefreshCw,
   Search,
   TrendingUp,
@@ -16,6 +20,7 @@ interface RosterViewProps {
   roster: Character[];
   isSyncing: boolean;
   lastSyncedAt: string | null;
+  hasWriteBridge: boolean;
   search: string;
   onChangeSearch: (q: string) => void;
   elementFilter: ElementType | 'All';
@@ -23,6 +28,9 @@ interface RosterViewProps {
   readinessFilter: 'all' | 'ready' | 'unbuilt';
   onChangeReadinessFilter: (r: 'all' | 'ready' | 'unbuilt') => void;
   onRefreshRoster: () => void;
+  onOpenSettings: () => void;
+  onAddCharacter: () => void;
+  onEditCharacter: (char: Character) => void;
   onInspectCharacter: (char: Character) => void;
   onBuildAroundCharacter: (char: Character) => void;
 }
@@ -41,6 +49,7 @@ export function RosterView({
   roster,
   isSyncing,
   lastSyncedAt,
+  hasWriteBridge,
   search,
   onChangeSearch,
   elementFilter,
@@ -48,6 +57,9 @@ export function RosterView({
   readinessFilter,
   onChangeReadinessFilter,
   onRefreshRoster,
+  onOpenSettings,
+  onAddCharacter,
+  onEditCharacter,
   onInspectCharacter,
   onBuildAroundCharacter,
 }: RosterViewProps) {
@@ -85,6 +97,46 @@ export function RosterView({
 
   const readyCount = roster.filter((c) => c.level >= BATTLE_READY_LEVEL).length;
 
+  const actionButtons = (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+      <button
+        id="btn-roster-sync-status"
+        type="button"
+        className={`roster-sync-pill ${hasWriteBridge ? 'connected' : ''}`}
+        onClick={onOpenSettings}
+        title={
+          hasWriteBridge
+            ? 'Google Sheet write-back is active via Apps Script — click to manage'
+            : 'Set up 2-minute Apps Script bridge to write roster edits straight to your Google Sheet'
+        }
+      >
+        {hasWriteBridge ? <Cloud size={13} /> : <CloudOff size={13} />}
+        <span>{hasWriteBridge ? 'Sheet Write: On' : 'Connect Sheet Write'}</span>
+      </button>
+
+      <button
+        id="btn-roster-refresh"
+        type="button"
+        className="btn-subtle"
+        disabled={isSyncing}
+        onClick={onRefreshRoster}
+      >
+        <RefreshCw size={13} className={isSyncing ? 'spin' : ''} />
+        {isSyncing ? 'Refreshing…' : 'Refresh'}
+      </button>
+
+      <button
+        id="btn-roster-add"
+        type="button"
+        className="btn-primary"
+        onClick={onAddCharacter}
+      >
+        <Plus size={14} />
+        Add Character
+      </button>
+    </div>
+  );
+
   return (
     <div>
       {/* Focus on Building Up Section */}
@@ -117,16 +169,7 @@ export function RosterView({
               </p>
             </div>
 
-            <button
-              id="btn-roster-refresh"
-              type="button"
-              className="btn-subtle"
-              disabled={isSyncing}
-              onClick={onRefreshRoster}
-            >
-              <RefreshCw size={13} className={isSyncing ? 'spin' : ''} />
-              {isSyncing ? 'Refreshing from Sheet…' : 'Refresh from Sheet'}
-            </button>
+            {actionButtons}
           </div>
 
           <div className="focus-build-list">
@@ -204,6 +247,15 @@ export function RosterView({
                     <button
                       type="button"
                       className="ghost-action"
+                      onClick={() => onEditCharacter(c)}
+                      title={`Update ${c.name}'s level or constellations`}
+                    >
+                      <Pencil size={12} />
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      className="ghost-action"
                       onClick={() => onInspectCharacter(c)}
                     >
                       Artifacts &amp; Boss
@@ -234,22 +286,32 @@ export function RosterView({
             {readyCount} Battle-Ready (Lv 70+) · {roster.length - readyCount}{' '}
             Unbuilt
             {lastSyncedAt
-              ? ` · Refreshed ${new Date(lastSyncedAt).toLocaleTimeString()}`
+              ? ` · Synced ${new Date(lastSyncedAt).toLocaleTimeString()}`
               : ''}
-            . Click any character to inspect ideal artifacts, farm their boss,
-            or build a team.
+            . Click a character to inspect builds, or use the pencil icon to
+            update your sheet.
           </p>
         </div>
 
-        <div className="command-search-wrap" style={{ maxWidth: 290 }}>
-          <Search size={14} className="command-search-icon" />
-          <input
-            type="text"
-            className="command-input"
-            value={search}
-            onChange={(e) => onChangeSearch(e.target.value)}
-            placeholder="Search character or artifact set…"
-          />
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            flexWrap: 'wrap',
+          }}
+        >
+          {buildPriorities.length === 0 && actionButtons}
+          <div className="command-search-wrap" style={{ maxWidth: 290 }}>
+            <Search size={14} className="command-search-icon" />
+            <input
+              type="text"
+              className="command-input"
+              value={search}
+              onChange={(e) => onChangeSearch(e.target.value)}
+              placeholder="Search character or artifact set…"
+            />
+          </div>
         </div>
       </div>
 
@@ -299,39 +361,50 @@ export function RosterView({
           const isUnbuilt = c.level < BATTLE_READY_LEVEL;
           const guide = getArtifactGuide(c);
           return (
-            <button
-              key={c.id}
-              type="button"
-              className={`roster-item el-${c.element}`}
-              onClick={() => onInspectCharacter(c)}
-              title={`Inspect ${c.name}'s ideal artifacts & ascension boss`}
-            >
-              <div className="circle-node-ring">
-                <CharacterPortrait character={c} size={84} />
-                <span className="circle-node-el-dot" aria-hidden="true">
-                  <ElementIcon element={c.element} size={13} />
-                </span>
-                <span
-                  className={`circle-node-lv ${isUnbuilt ? 'unbuilt' : ''}`}
-                >
-                  {c.level}
-                </span>
-              </div>
-
-              <div>
-                <div className="roster-item-name">{c.name}</div>
-                <div className="roster-item-meta">
-                  <span className={`el-text-${c.element}`}>{c.element}</span>
-                  {' · '}
-                  {c.isHealer
-                    ? 'Healer'
-                    : c.isShielder
-                      ? 'Shielder'
-                      : c.role.split('/')[0].trim()}
+            <div key={c.id} className="roster-item-wrap">
+              <button
+                type="button"
+                className={`roster-item el-${c.element}`}
+                onClick={() => onInspectCharacter(c)}
+                title={`Inspect ${c.name}'s ideal artifacts & ascension boss`}
+              >
+                <div className="circle-node-ring">
+                  <CharacterPortrait character={c} size={84} />
+                  <span className="circle-node-el-dot" aria-hidden="true">
+                    <ElementIcon element={c.element} size={13} />
+                  </span>
+                  <span
+                    className={`circle-node-lv ${isUnbuilt ? 'unbuilt' : ''}`}
+                  >
+                    {c.level}
+                  </span>
                 </div>
-                <div className="roster-item-artifact">{guide.primarySet}</div>
-              </div>
-            </button>
+
+                <div>
+                  <div className="roster-item-name">{c.name}</div>
+                  <div className="roster-item-meta">
+                    <span className={`el-text-${c.element}`}>{c.element}</span>
+                    {' · '}
+                    {c.isHealer
+                      ? 'Healer'
+                      : c.isShielder
+                        ? 'Shielder'
+                        : c.role.split('/')[0].trim()}
+                  </div>
+                  <div className="roster-item-artifact">{guide.primarySet}</div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                className="roster-edit-btn"
+                onClick={() => onEditCharacter(c)}
+                aria-label={`Edit ${c.name}`}
+                title={`Edit ${c.name} (level, constellations, sheet row)`}
+              >
+                <Pencil size={12} />
+              </button>
+            </div>
           );
         })}
       </div>

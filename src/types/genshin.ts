@@ -45,6 +45,19 @@ export interface Character {
   imageUrl?: string;
 }
 
+export interface CharacterInput {
+  name: string;
+  level: number;
+  element: ElementType;
+  isHealer: boolean;
+  constellationsRaw: string;
+  rarity: 4 | 5;
+  weapon: WeaponType;
+  role: string;
+  specialMechanic: string;
+  imageUrl?: string;
+}
+
 export interface RegionalPreset {
   id: string;
   region: string;
@@ -208,9 +221,11 @@ export interface SavedAbyssPair {
 export interface AppSettings {
   spreadsheetId: string;
   sheetsApiKey: string;
+  appsScriptUrl: string;
+  appsScriptSecret: string;
   geminiApiKey: string;
   lastSyncedAt: string | null;
-  dataSource: 'snapshot' | 'live-sheets';
+  dataSource: 'snapshot' | 'live-sheets' | 'local-edits';
 }
 
 export type ActiveTab =

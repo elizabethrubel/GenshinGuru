@@ -18,19 +18,25 @@ npm install
 npm run dev
 ```
 
-## Connecting Live Google Sheets Sync
+## Connecting Two-Way Google Sheets Sync (Read & Write)
 
-1. Set your Google Sheet sharing to **Anyone with the link (Viewer)**.
-2. Create a read-only **Google Sheets API** key in Google Cloud Console.
-3. Paste the key into the in-app **Settings** modal, or create a `.env` file from `.env.example`:
+You can add, edit, and delete characters in your **All Characters** tab directly from the website — even while your Google Sheet remains private:
+
+1. Open your **Genshin Roster** Google Sheet → **Extensions → Apps Script**.
+2. Paste the contents of [`docs/google-apps-script.gs`](./docs/google-apps-script.gs) (or copy it directly from the in-app **Settings** modal with your optional passcode pre-filled) and click **Save**.
+3. Click **Deploy → New deployment** → gear icon → **Web app**.
+4. Set **Execute as: Me** and **Who has access: Anyone**, click **Deploy**, and authorize once.
+5. Paste the generated `/exec` Web App URL (and optional passcode) into the in-app **Settings** modal, or set them as Vercel environment variables / `.env`:
 
 ```bash
 cp .env.example .env
 ```
 
 ```env
+VITE_APPS_SCRIPT_URL=https://script.google.com/macros/s/your_deployment_id/exec
+VITE_APPS_SCRIPT_SECRET=optional_edit_passcode
 VITE_SPREADSHEET_ID=1e6rLtgtdnxARNx76t5mc0kJRcjXyKbEVntzV-rSIK74
-VITE_GOOGLE_SHEETS_API_KEY=your_sheets_api_key
+VITE_GOOGLE_SHEETS_API_KEY=optional_readonly_sheets_api_key
 VITE_GEMINI_API_KEY=optional_gemini_api_key
 ```
 
